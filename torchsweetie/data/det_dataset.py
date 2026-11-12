@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from copy import deepcopy
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -9,12 +10,12 @@ from omegaconf import DictConfig
 from torch import nn
 from torch.utils.data import Dataset
 
-from ..utils import TRANSFORMS, BoxFormat
+from ..utils import TRANSFORMS, BoxFormat, resolve_dataset_path
 from .det_datastructs import Annotation, DetDataImage, DetDataPack, DetDataTensor
 
 
 class DetTransform(nn.Module, ABC):
-    dataset: list[tuple[str, str]]
+    dataset: list[tuple[Path, Path]]
 
     @abstractmethod
     def __call__(self, data: DetDataImage) -> DetDataImage: ...
@@ -33,9 +34,12 @@ class DetDataset(Dataset):
     ) -> None:
         super().__init__()
 
-        self.dataset: list[tuple[str, str]] = []
+        self.dataset: list[tuple[Path, Path]] = []
+
         dataset = pd.read_csv(dataset_file, header=None)
         for img_file, ann_file in dataset.itertuples(False, None):
+            img_file = resolve_dataset_path(img_file, dataset_file)
+            ann_file = resolve_dataset_path(ann_file, dataset_file)
             self.dataset.append((img_file, ann_file))
 
         self.box_format = box_format
@@ -150,8 +154,8 @@ class DetDataset(Dataset):
         )
 
     @staticmethod
-    def load_image(img_file: str) -> np.ndarray:
-        image = cv2.imread(img_file, cv2.IMREAD_COLOR_RGB)  # (H, W, C)
+    def load_image(img_file: Path | str) -> np.ndarray:
+        image = cv2.imread(str(img_file), cv2.IMREAD_COLOR_RGB)  # (H, W, C)
         assert isinstance(image, np.ndarray)
         H, W = image.shape[:2]
         if len(image.shape) == 2:

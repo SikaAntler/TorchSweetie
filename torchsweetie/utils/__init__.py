@@ -10,6 +10,7 @@ from .distributed import (
 )
 from .ema import ModelEMA
 from .enums import BoxFormat
+from .path import resolve_dataset_path
 from .print_report import print_cls_report, print_det_report, print_report_old
 from .registry import (
     BATCH_SAMPLERS,
@@ -63,6 +64,7 @@ __all__ = [
     "print_det_report",
     "print_main",
     "print_report_old",
+    "resolve_dataset_path",
     "save_config",
     "seed_all_rng",
     "smart_sort",

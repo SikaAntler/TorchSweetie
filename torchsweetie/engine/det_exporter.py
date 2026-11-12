@@ -13,7 +13,7 @@ from rich import print
 from torch import Tensor, nn
 
 from ..data import DetDataPack, DetResult
-from ..utils import KEY_B, KEY_E, MODELS, URL_B, URL_E, load_weights_for_model
+from ..utils import KEY_B, KEY_E, MODELS, URL_B, URL_E, load_weights_for_model, resolve_dataset_path
 from .runner import RunnerBase
 
 
@@ -155,7 +155,7 @@ class DetExporter(RunnerBase):
         images = np.empty((num_images, channels, height, width), dtype=np.float32)
 
         for i, idx in enumerate(indices):
-            image = np.array(Image.open(image_paths[idx]))
+            image = np.array(Image.open(resolve_dataset_path(image_paths[idx], dataset_file)))
             assert image is not None
             image = cv2.resize(image, (width, height))
             images[i] = image.transpose(2, 0, 1)  # (H, W, 3) -> (3, H, W)

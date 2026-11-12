@@ -10,7 +10,16 @@ from torch import nn
 from tqdm import tqdm
 
 from ..data import ClsDataPack, create_cls_dataloader
-from ..utils import DIR_B, DIR_E, MODELS, URL_B, URL_E, load_config, load_weights_for_model
+from ..utils import (
+    DIR_B,
+    DIR_E,
+    MODELS,
+    URL_B,
+    URL_E,
+    load_config,
+    load_weights_for_model,
+    resolve_dataset_path,
+)
 
 
 class SimilarSamplesFinder:
@@ -89,14 +98,14 @@ class SimilarSamplesFinder:
         dataset: list[tuple[Path, str]] = []
         dataset_file = Path(self.cfg.train_dataloader.dataset.dataset_file)
         for f, n in pd.read_csv(dataset_file, header=None).itertuples(False):
-            dataset.append((Path(f), n))
+            dataset.append((resolve_dataset_path(f, dataset_file), n))
         assert len(dataset) == features.shape[0], f"Main: {len(dataset)}, {features.shape}"
 
         sup_dataset: list[tuple[Path, str]] = []
         sup_dataset_file = Path(self.sup_dataloader_cfg.dataset.dataset_file)
         for f, n in pd.read_csv(sup_dataset_file, header=None).itertuples(False):
             if n in self.classes:
-                sup_dataset.append((Path(f), n))
+                sup_dataset.append((resolve_dataset_path(f, sup_dataset_file), n))
         assert len(sup_dataset) == sup_features.shape[0], (
             f"Target: {len(sup_dataset)}, {sup_features.shape}"
         )

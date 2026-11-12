@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -10,12 +11,12 @@ from torch import Tensor, nn
 from torch.utils.data import Dataset
 from tqdm import tqdm
 
-from ..utils import TRANSFORMS
+from ..utils import TRANSFORMS, resolve_dataset_path
 from .cls_datastructs import ClsDataImage, ClsDataPack, ClsDataTensor
 
 
 class ClsTransform(nn.Module, ABC):
-    dataset: list[tuple[str, str]]
+    dataset: list[tuple[Path, str]]
 
     @abstractmethod
     def __call__(self, data: ClsDataImage) -> ClsDataImage: ...
@@ -27,13 +28,14 @@ class ClsDataset(Dataset):
     def __init__(self, dataset_file: str, classes_file: str, transforms: list[DictConfig]) -> None:
         super().__init__()
 
-        self.dataset: list[tuple[str, str]] = []
+        self.dataset: list[tuple[Path, str]] = []
 
         self.classes = pd.read_csv(classes_file, header=None)[0].to_list()
 
         dataset = pd.read_csv(dataset_file, header=None)
         for img_file, label in dataset.itertuples(False, None):
             if label in self.classes:
+                img_file = resolve_dataset_path(img_file, dataset_file)
                 self.dataset.append((img_file, label))
             else:
                 tqdm.write(f"HINT: {img_file} of {label} is ignored")

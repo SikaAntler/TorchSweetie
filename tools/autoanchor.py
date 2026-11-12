@@ -6,16 +6,17 @@ import pandas as pd
 from scipy.cluster.vq import kmeans
 
 from torchsweetie.data import Annotation
+from torchsweetie.utils import resolve_dataset_path
 
 
 def main(cfg) -> None:
-    train_set_path = Path(cfg.train_set)
-    train_set = pd.read_csv(train_set_path, header=None)
+    train_set_file = Path(cfg.train_set)
+    train_set = pd.read_csv(train_set_file, header=None)
 
     wh = []
 
     for ann_file in train_set[1]:
-        annotation = Annotation.from_json(ann_file)
+        annotation = Annotation.from_json(resolve_dataset_path(ann_file, train_set_file))
         for bbox in annotation.bboxes:
             wh.append((bbox.width, bbox.height))
 

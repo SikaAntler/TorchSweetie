@@ -15,14 +15,7 @@ from torch import Tensor, nn
 from ..data import ClsDataImage, ClsDataPack, ClsModelOutput
 from ..data.cls_transforms import ResizePad
 from ..models.classifiers import ClsModel
-from ..utils import (
-    KEY_B,
-    KEY_E,
-    MODELS,
-    URL_B,
-    URL_E,
-    load_weights_for_model,
-)
+from ..utils import KEY_B, KEY_E, MODELS, URL_B, URL_E, load_weights_for_model, resolve_dataset_path
 from .runner import RunnerBase
 
 
@@ -183,7 +176,7 @@ class ClsExporter(RunnerBase):
         resize_pad = ResizePad(resize_pad_cfg.img_size, resize_pad_cfg.pad_value)
 
         for i, idx in enumerate(indices):
-            image = np.array(Image.open(image_paths[idx]))
+            image = np.array(Image.open(resolve_dataset_path(image_paths[idx], dataset_file)))
             assert image is not None
             data = ClsDataImage(image, 0, (0, 0))
             data: ClsDataImage = resize_pad(data)
