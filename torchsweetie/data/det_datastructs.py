@@ -1,8 +1,9 @@
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Self
 
+import torch
 from numpy import ndarray
 from torch import Tensor
 
@@ -135,6 +136,31 @@ class DetDataPack:
     ori_sizes: list[tuple[int, int]]  # (B, 2), where 2 = [W, H]
     cls_idxs: Tensor  # (N')
     boxes: Tensor  # (N', 4)
+
+    def pin_memory(self) -> Self:
+        self.img_idxs = self.img_idxs.pin_memory()
+        self.images = self.images.pin_memory()
+        self.cls_idxs = self.cls_idxs.pin_memory()
+        self.boxes = self.boxes.pin_memory()
+
+        return self
+
+    def to(
+        self,
+        device: str | torch.device | int | None = None,
+        dtype: torch.dtype | None = None,
+        non_blocking: bool = False,
+        copy: bool = False,
+        *,
+        memory_format: torch.memory_format | None = None,
+    ) -> Self:
+        return replace(
+            self,
+            img_idxs=self.img_idxs.to(device, non_blocking=non_blocking, copy=copy),
+            images=self.images.to(device, dtype, non_blocking, copy, memory_format=memory_format),
+            cls_idxs=self.cls_idxs.to(device, non_blocking=non_blocking, copy=copy),
+            boxes=self.boxes.to(device, non_blocking=non_blocking, copy=copy),
+        )
 
 
 class DetResult(NamedTuple):

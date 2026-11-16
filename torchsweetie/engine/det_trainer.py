@@ -95,10 +95,7 @@ class DetTrainer(IterBasedTrainer):
         self.loss_fn.train()
 
         data: DetDataPack = next(self.train_iter)
-        data.img_idxs = data.img_idxs.to(self.device)
-        data.images = data.images.to(self.device)
-        data.cls_idxs = data.cls_idxs.to(self.device)
-        data.boxes = data.boxes.to(self.device)
+        data = data.to(self.device, non_blocking=True)
 
         losses: list[str] = []
 
