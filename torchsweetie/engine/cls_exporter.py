@@ -12,10 +12,18 @@ from PIL import Image
 from rich import print
 from torch import Tensor, nn
 
-from ..data import ClsDataImage, ClsDataPack, ClsModelOutput
-from ..data.cls_transforms import ResizePad
+from ..data import ClsDataImage, ClsDataPack, ClsModelOutput, ClsTransform
 from ..models.classifiers import ClsModel
-from ..utils import KEY_B, KEY_E, MODELS, URL_B, URL_E, load_weights_for_model, resolve_dataset_path
+from ..utils import (
+    KEY_B,
+    KEY_E,
+    MODELS,
+    TRANSFORMS,
+    URL_B,
+    URL_E,
+    load_weights_for_model,
+    resolve_dataset_path,
+)
 from .runner import RunnerBase
 
 
@@ -33,7 +41,7 @@ class ONNXExportWrapper(nn.Module):
 
         self.requires_softmax = requires_softmax
 
-    def forward(self, x: Tensor) -> Tensor:  # ty: ignore[invalid-mutable-override]
+    def forward(self, x: Tensor) -> Tensor:
         data = ClsDataPack(x, self.targets, self.ori_sizes)
         x: ClsModelOutput = self.model(data)
 
@@ -170,16 +178,21 @@ class ClsExporter(RunnerBase):
         indices = np.random.default_rng(0).choice(len(image_paths), num_images, replace=False)
         images = np.empty((num_images, channels, height, width), dtype=np.float32)
 
+        transforms: list[ClsTransform] = []
         for transform_cfg in self.cfg.train_dataloader.dataset.transforms:
-            if transform_cfg.name == "ResizePad":
-                resize_pad_cfg = transform_cfg
-        resize_pad = ResizePad(resize_pad_cfg.img_size, resize_pad_cfg.pad_value)
+            if "scope" not in transform_cfg:
+                transform_cfg.scope = self.SCOPE
+            transform = TRANSFORMS.create(transform_cfg)
+            assert isinstance(transform, ClsTransform)
+            transforms.append(transform)
 
         for i, idx in enumerate(indices):
             image = np.array(Image.open(resolve_dataset_path(image_paths[idx], dataset_file)))
             assert image is not None
-            data = ClsDataImage(image, 0, (0, 0))
-            data: ClsDataImage = resize_pad(data)
+            H, W = image.shape[:2]
+            data = ClsDataImage(image, 0, (W, H))
+            for t in transforms:
+                data = t(data)
             images[i] = data.image.transpose(2, 0, 1)  # (H, W, 3) -> (3, H, W)
 
         images /= 255.0
