@@ -9,8 +9,8 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from ..data import ClsDataPack, ClsModelOutput, create_cls_dataloader
-from ..models.classifiers import ClsModel
-from ..utils import MODELS, URL_B, URL_E, load_weights_for_model, print_cls_report
+from ..models.classifiers import ClsModel, build_classifier_for_restore
+from ..utils import URL_B, URL_E, load_weights_for_model, print_cls_report
 from .runner import RunnerBase
 
 
@@ -31,7 +31,7 @@ class ClsTester(RunnerBase):
             self.cfg.model.scope = self.SCOPE
 
         self.cfg.model.pop("_weights_", None)
-        model = MODELS.create(self.cfg.model)
+        model = build_classifier_for_restore(self.cfg.model)
         load_weights_for_model(model, str(self.weights), True)
 
         model.cuda()
@@ -71,8 +71,7 @@ class ClsTester(RunnerBase):
         pbar.close()
 
     def report(self, digits: int) -> None:
-        classes_file = self.cfg.test_dataloader.dataset.classes_file
-        classes = pd.read_csv(classes_file, header=None)[0].to_list()
+        classes = self.dataloader.dataset.classes
         labels = list(range(len(classes)))
 
         report = classification_report(

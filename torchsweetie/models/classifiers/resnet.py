@@ -2,8 +2,9 @@ import torch
 from torch import Tensor, nn
 from torchvision.models import resnet
 
-from ...utils import KEY_B, KEY_E, MODELS, URL_B, URL_E, print_main
+from ...utils import MODELS
 from .cls_model import ClsModel
+from .initialization import build_with_preset
 
 SCOPE = "classification"
 
@@ -83,15 +84,9 @@ def _init_model(
     model_name: str, num_classes: int, pretrained: bool = False, remap: int | None = None
 ) -> ClsModel:
     if pretrained:
-        pretrained_weights = _pretrained_weights[model_name]
-        print_main(
-            f"Using {KEY_B}pretrained{KEY_E} weights",
-            f"from {KEY_B}torchvision{KEY_E}({URL_B}{pretrained_weights.url}{URL_E})",
-        )
+        _model = build_with_preset(_resnet_models[model_name], _pretrained_weights[model_name])
     else:
-        pretrained_weights = None
-
-    _model = _resnet_models[model_name](weights=pretrained_weights)
+        _model = _resnet_models[model_name]()
     backbone = ResNet(_model, _num_features[model_name], remap)
 
     head = nn.Linear(_num_features[model_name], num_classes)

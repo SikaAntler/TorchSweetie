@@ -1,25 +1,18 @@
 from argparse import ArgumentParser
 from pathlib import Path
 
-import pandas as pd
 from rich.console import Console
 from rich.table import Table
 
-
-def get_report(exp_name: str) -> pd.DataFrame:
-    report = pd.read_csv(Path(exp_name).absolute() / "report.csv", index_col=0)
-    if len(report.columns.to_list()) != 4:
-        report = report.T
-
-    return report
+from torchsweetie.utils.print_report import get_report
 
 
 def main(cfg) -> None:
-    base_report = get_report(cfg.baseline)
+    base_report = get_report(Path(cfg.baseline) / "report.csv")
     support = base_report["support"].to_list()
     base_f1_score = base_report["f1-score"].to_dict()
 
-    exp_report = get_report(cfg.exp_name)
+    exp_report = get_report(Path(cfg.exp_name) / "report.csv")
     exp_f1_score = exp_report["f1-score"].to_dict()
 
     N = 8

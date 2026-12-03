@@ -1,6 +1,6 @@
 from .box_utils import bbox_iou, cxcywh2xyxy, denormalize, xyxy2cxcywh
 from .color import DIR_B, DIR_E, KEY_B, KEY_E, URL_B, URL_E
-from .config import load_config, save_config
+from .config import experiment_config, load_config, save_config
 from .distributed import (
     get_state,
     is_local_main_process,
@@ -52,6 +52,7 @@ __all__ = [
     "cxcywh2xyxy",
     "denormalize",
     "display_len",
+    "experiment_config",
     "format_string",
     "get_state",
     "is_chinese",

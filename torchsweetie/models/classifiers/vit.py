@@ -1,10 +1,10 @@
 from collections import OrderedDict
 
-from rich import print
 from torch import nn
 from torchvision.models import VisionTransformer, vision_transformer
 
-from ...utils import KEY_B, KEY_E, MODELS, URL_B, URL_E, load_weights
+from ...utils import MODELS
+from .initialization import build_with_preset, load_initial_weights
 
 SCOPE = "classification"
 
@@ -35,12 +35,10 @@ _hidden_dims = {
 
 def _init_model(model_name: str, num_classes: int, weights: str | None = None) -> VisionTransformer:
     if weights == "torchvision":
-        _weights = _pretrained_weights[model_name]
-        print(
-            f"Using {KEY_B}pretrained{KEY_E} weights",
-            f"from {KEY_B}torchvision{KEY_E}({URL_B}{_weights.url}{URL_E})",
+        preset = _pretrained_weights[model_name]
+        model = build_with_preset(
+            _vit_models[model_name], preset, image_size=preset.meta["min_size"][0]
         )
-        model = _vit_models[model_name](weights=_weights)
     else:
         model = _vit_models[model_name]()
 
@@ -51,8 +49,7 @@ def _init_model(model_name: str, num_classes: int, weights: str | None = None) -
         heads_layers["head"] = nn.Linear(_hidden_dims[model_name], num_classes)
         model.heads = nn.Sequential(heads_layers)
 
-    if weights != "torchvision" and weights is not None:
-        load_weights(model, weights)
+    load_initial_weights(model, weights)
 
     return model
 

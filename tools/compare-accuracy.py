@@ -5,13 +5,7 @@ import pandas as pd
 from rich.console import Console
 from rich.table import Table
 
-
-def get_report(exp_name: str) -> pd.DataFrame:
-    report = pd.read_csv(Path(exp_name).absolute() / "report.csv", index_col=0)
-    if len(report.columns.to_list()) != 4:
-        report = report.T
-
-    return report
+from torchsweetie.utils.print_report import get_report
 
 
 def compare_accuracy_old(cfg) -> None:
@@ -28,7 +22,7 @@ def compare_accuracy_old(cfg) -> None:
 
     # 计算最长类名
     W = 0
-    report = get_report(cfg.exp_list[0])
+    report = get_report(Path(cfg.exp_list[0]) / "report.csv")
     for name in report.index:
         length = display_len(name)
         W = max(W, length)
@@ -44,7 +38,7 @@ def compare_accuracy_old(cfg) -> None:
 
         header += format_string(name, N)
 
-        report = get_report(exp_name)
+        report = get_report(Path(exp_name) / "report.csv")
 
         indices = report.index.to_list()
         if classes == []:
@@ -105,7 +99,7 @@ def compare_cls_accuracy(cfg) -> None:
             name = cfg.aliases[i]
         table.add_column(name, name, justify="right", width=N)
 
-        report = get_report(exp_dir)
+        report = get_report(Path(exp_dir) / "report.csv")
 
         if i == 0:
             for idx in report.index:

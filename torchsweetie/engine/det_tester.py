@@ -1,8 +1,8 @@
 import math
+from csv import writer
 from pathlib import Path
 from typing import override
 
-import pandas as pd
 import torch
 from rich.progress import (
     BarColumn,
@@ -118,18 +118,20 @@ class DetTester(RunnerBase):
         self.result = self.metric.compute()  # ty: ignore
 
     def report(self, digits: int) -> None:
-        classes_file = self.cfg.test_dataloader.dataset.classes_file
-        classes = pd.read_csv(classes_file, header=None)[0].to_list()
+        assert self.dataloader is not None
+        classes = self.dataloader.dataset.classes
 
         report_file = self.exp_dir / "report.csv"
 
-        with open(report_file, "w", encoding="utf-8") as fw:
-            for name, value in zip(classes, self.result["map_per_class"]):
-                value = value.item()
-                fw.write(f"{name},{value}\n")
-            fw.write(f"mAP,{self.result['map'].item()}\n")
-            fw.write(f"mAP50,{self.result['map_50'].item()}\n")
-            fw.write(f"mAP75,{self.result['map_75'].item()}\n")
+        with open(report_file, "w", encoding="utf-8", newline="") as fw:
+            report = writer(fw, lineterminator="\n")
+            indices = self.result["classes"].reshape(-1).tolist()
+            for index, value in zip(indices, self.result["map_per_class"].reshape(-1)):
+                name = classes[index] if classes is not None else str(index)
+                report.writerow((name, value.item()))
+            report.writerow(("mAP", self.result["map"].item()))
+            report.writerow(("mAP50", self.result["map_50"].item()))
+            report.writerow(("mAP75", self.result["map_75"].item()))
 
         self.console.print(f"Saved the report: {URL_B}{report_file}{URL_E}")
 

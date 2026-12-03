@@ -1,10 +1,10 @@
 import torch
-from rich import print
 from torch import Tensor, nn
 from torchvision.models import resnet
 
 from ...data import ClsDataPack
-from ...utils import KEY_B, KEY_E, MODELS, URL_B, URL_E
+from ...utils import MODELS
+from .initialization import build_with_preset, load_initial_weights
 from .resnet import ResNet
 
 SCOPE = "classification"
@@ -97,19 +97,11 @@ def _init_model(
     model_name: str, se_features: int, num_classes: int, weights: str | None = None
 ) -> ResNetSC:
     if weights == "torchvision":
-        pretrained_weights = _pretrained_weights[model_name]
-        print(
-            f"Using {KEY_B}pretrained{KEY_E} weights",
-            f"from {KEY_B}torchvision{KEY_E}({URL_B}{pretrained_weights.url}{URL_E})",
-        )
-        _model = _resnet_models[model_name](weights=pretrained_weights)
-        model = ResNetSC(_model, se_features, _num_features[model_name], num_classes)
+        _model = build_with_preset(_resnet_models[model_name], _pretrained_weights[model_name])
     else:
         _model = _resnet_models[model_name](num_classes=num_classes)
-        model = ResNetSC(_model, se_features, _num_features[model_name], num_classes)
-        if weights is not None:
-            print(f"Loading weights from: {URL_B}{weights}{URL_E}")
-            model.load_state_dict(torch.load(weights, "cpu"), False)
+    model = ResNetSC(_model, se_features, _num_features[model_name], num_classes)
+    load_initial_weights(model, weights)
 
     return model
 

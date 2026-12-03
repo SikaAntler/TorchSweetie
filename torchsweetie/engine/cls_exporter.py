@@ -13,11 +13,11 @@ from rich import print
 from torch import Tensor, nn
 
 from ..data import ClsDataImage, ClsDataPack, ClsModelOutput, ClsTransform
-from ..models.classifiers import ClsModel
+from ..data.cls_dataset import read_class_names
+from ..models.classifiers import ClsModel, build_classifier_for_restore
 from ..utils import (
     KEY_B,
     KEY_E,
-    MODELS,
     TRANSFORMS,
     URL_B,
     URL_E,
@@ -60,7 +60,7 @@ class ClsExporter(RunnerBase):
         self.model: ClsModel
 
         classes_file = self.cfg.train_dataloader.dataset.classes_file
-        classes = pd.read_csv(classes_file, header=None)[0].to_list()
+        classes = read_class_names(classes_file)
         names = json.dumps(classes, ensure_ascii=False, indent=2)
         self.metadata = {
             "date": datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(),
@@ -75,7 +75,7 @@ class ClsExporter(RunnerBase):
             self.cfg.loss.scope = self.SCOPE
 
         self.cfg.model.pop("_weights_", None)
-        model = MODELS.create(self.cfg.model)
+        model = build_classifier_for_restore(self.cfg.model)
         load_weights_for_model(model, str(self.weights), True)
 
         return model

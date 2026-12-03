@@ -13,6 +13,7 @@ from rich import print
 from torch import Tensor, nn
 
 from ..data import DetDataPack, DetResult
+from ..data.cls_dataset import read_class_names
 from ..utils import KEY_B, KEY_E, MODELS, URL_B, URL_E, load_weights_for_model, resolve_dataset_path
 from .runner import RunnerBase
 
@@ -37,7 +38,7 @@ class DetExporter(RunnerBase):
         super().__init__(cfg_file, exp_dir, weights)
 
         classes_file = self.cfg.train_dataloader.dataset.classes_file
-        classes = pd.read_csv(classes_file, header=None)[0].to_list()
+        classes = read_class_names(classes_file)
         names = json.dumps(classes, ensure_ascii=False, indent=2)
         self.metadata = {
             "date": datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(),

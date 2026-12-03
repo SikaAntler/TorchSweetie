@@ -1,10 +1,20 @@
 from collections.abc import Callable, ItemsView, KeysView, ValuesView
-from typing import Any, override
+from typing import Any, Protocol, overload, override
 
 from omegaconf import DictConfig
 from rich import print
 
 type Factory[T] = Callable[..., T]
+
+
+class _RegistrationDecorator[T](Protocol):
+    """Return a registered class as a class, or a function with its original signature."""
+
+    @overload
+    def __call__(self, factory: type[T], /) -> type[T]: ...
+
+    @overload
+    def __call__[**P](self, factory: Callable[P, T], /) -> Callable[P, T]: ...
 
 
 class Registry[T]:
@@ -27,9 +37,8 @@ class Registry[T]:
 
     def register(
         self, name: str | None = None, scope: str | None = None
-    ) -> Callable[[Factory[T]], Factory[T]]:
-
-        def _register(factory: Factory[T]) -> Factory[T]:
+    ) -> _RegistrationDecorator[T]:
+        def _register[F: Factory[Any]](factory: F) -> F:
             key = name or getattr(factory, "__name__", factory.__class__.__name__)
             if scope:
                 key = f"{scope}/{key}"

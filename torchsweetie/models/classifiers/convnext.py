@@ -1,8 +1,8 @@
-from rich import print
 from torch import nn
 from torchvision.models import ConvNeXt, convnext
 
-from ...utils import KEY_B, KEY_E, MODELS, URL_B, URL_E, load_weights
+from ...utils import MODELS
+from .initialization import build_with_preset, load_initial_weights
 
 SCOPE = "classification"
 
@@ -30,12 +30,8 @@ _num_features = {
 
 def _init_model(model_name: str, num_classes: int, weights: str | None = None) -> ConvNeXt:
     if weights == "torchvision":
-        _weights = _pretrained_weights[model_name]
-        print(
-            f"Using {KEY_B}pretrained{KEY_E} weights",
-            f"from {KEY_B}torchvision{KEY_E}({URL_B}{_weights.url}{URL_E})",
-        )
-        model = _convnext_model[model_name](weights=_weights)
+        preset = _pretrained_weights[model_name]
+        model = build_with_preset(_convnext_model[model_name], preset)
     else:
         model = _convnext_model[model_name]()
 
@@ -44,8 +40,7 @@ def _init_model(model_name: str, num_classes: int, weights: str | None = None) -
     else:
         model.classifier[2] = nn.Linear(_num_features[model_name], num_classes)
 
-    if weights != "torchvision" and weights is not None:
-        load_weights(model, weights)
+    load_initial_weights(model, weights)
 
     return model
 

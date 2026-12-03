@@ -15,16 +15,22 @@ from torch.utils.data import DataLoader
 
 from ..data import ClsDataPack, ClsModelOutput, create_cls_dataloader
 from ..utils import KEY_B, KEY_E, URL_B, URL_E
+from .checkpoint import TrainingCheckpoint, atomic_torch_save, checkpoint_phase
 from .trainer import EpochBasedTrainer
 
 
 class ClsTrainer(EpochBasedTrainer):
     SCOPE = "classification"
 
-    def __init__(self, cfg_file: Path, run_dir: Path) -> None:
-        super().__init__(cfg_file, run_dir)
+    def __init__(self, cfg_file: Path, run_dir: Path, *, resume: Path | None = None) -> None:
+        super().__init__(cfg_file, run_dir, resume=resume)
 
-        assert self.accelerator.gradient_accumulation_steps == 1
+        accumulation = self.accelerator.gradient_accumulation_steps
+        if accumulation != 1:
+            raise ValueError(
+                "Classification requires gradient_accumulation_steps=1, "
+                f"but the effective launch value is {accumulation}"
+            )
 
         # val
         if self.cfg.get("val") is None:
@@ -60,9 +66,22 @@ class ClsTrainer(EpochBasedTrainer):
             val_dataloader = None
         else:
             val_dataloader = create_cls_dataloader(self.cfg.val_dataloader)
-            val_dataloader = self.accelerator.prepare(val_dataloader)
 
         return val_dataloader
+
+    @property
+    def _validate_in_lockstep(self) -> bool:
+        # Outside single-process and CPU/CUDA DDP, the prepared model may require
+        # every rank to participate in each forward (e.g. fully sharded training).
+        return self.accelerator.num_processes > 1 and not TrainingCheckpoint.supports(
+            self.accelerator
+        )
+
+    @override
+    def prepare_val_dataloader(self, loader: DataLoader) -> DataLoader:
+        if self._validate_in_lockstep:
+            return super().prepare_val_dataloader(loader)
+        return self._prepare_uneven_val_dataloader(loader)
 
     @override
     def run_epoch(self) -> None:
@@ -87,7 +106,7 @@ class ClsTrainer(EpochBasedTrainer):
                 losses="",
             )
 
-            for data in self.train_dataloader:
+            for data in self.iter_train_batches(self.epoch):
                 data: ClsDataPack
                 data.inputs = data.inputs.to(self.device)
                 data.targets = data.targets.to(self.device)
@@ -118,9 +137,7 @@ class ClsTrainer(EpochBasedTrainer):
                 self.accelerator.backward(loss)
 
                 if self.clip_grad:
-                    self.accelerator.clip_grad_norm_(
-                        self.model.parameters(), self.max_norm, self.norm_type
-                    )
+                    self.clip_grad_norm()
 
                 self.optimizer.step()
 
@@ -133,6 +150,8 @@ class ClsTrainer(EpochBasedTrainer):
 
                 progress.update(task, advance=1, losses=" ".join(losses))
 
+        if not total_loss:
+            raise ValueError("The training dataloader yielded no batches on this rank")
         if self.lr_scheduler:
             self.lr_scheduler.step()
 
@@ -140,41 +159,36 @@ class ClsTrainer(EpochBasedTrainer):
             self.momentum_scheduler.step()
 
         if self.accelerator.is_main_process:
-            self.avg_loss.clear()
-            for key, value in total_loss.items():
-                self.avg_loss[key] = sum(value) / len(value)
+            self.avg_loss = {key: sum(values) / len(values) for key, values in total_loss.items()}
 
     @override
     def after_epoch(self) -> None:
-        if self.accelerator.is_main_process:
-            msg = f"Epoch {self.epoch}: "
-            msg += " | ".join([f"(avg){k}={v:.3f}" for k, v in self.avg_loss.items()])
-
-        if (self.epoch + 1) % self.val_interval == 0:
+        validate = self.val_dataloader is not None and (self.epoch + 1) % self.val_interval == 0
+        if validate:
             self._val()
+
+        with checkpoint_phase(self.accelerator):
             if self.accelerator.is_main_process:
-                msg += f" | accuracy={KEY_B}{self.accuracy:.3f}{KEY_E}"
-
-        self.print(msg)
-
-        if self.accelerator.is_main_process:
-            self._record()
+                msg = f"Epoch {self.epoch}: "
+                msg += " | ".join([f"(avg){k}={v:.3f}" for k, v in self.avg_loss.items()])
+                if validate:
+                    msg += f" | accuracy={KEY_B}{self.accuracy:.3f}{KEY_E}"
+                self.print(msg)
+                self._record(validated=validate)
 
         super().after_epoch()
 
-    @torch.inference_mode()
+    @torch.no_grad()
     def _val(self) -> None:
         if self.val_dataloader is None:
             return
 
-        if self.ema:
-            model = self.ema.ema
-        else:
-            model = self.model
-            model.eval()
+        lockstep = self._validate_in_lockstep
+        model = self.validation_model(keep_wrapper=lockstep)
+        model.eval()
         self.loss_fn.eval()
 
-        corrects = 0
+        counts = torch.zeros(2, dtype=torch.int64, device=self.device)
 
         with Progress(
             TextColumn("{task.description}"),
@@ -187,32 +201,54 @@ class ClsTrainer(EpochBasedTrainer):
         ) as progress:
             task = progress.add_task(f"Epoch {self.epoch} val", total=len(self.val_dataloader))
 
-            for data in self.val_dataloader:
+            for data in self.iter_val_batches(self.epoch):
                 data: ClsDataPack
                 data.inputs = data.inputs.to(self.device)
                 data.targets = data.targets.to(self.device)
                 data.ori_sizes = data.ori_sizes.to(self.device)
 
-                with self.accelerator.autocast():
+                with torch.inference_mode(), self.accelerator.autocast():
                     output: ClsModelOutput = model(data)
 
                 predicts = torch.argmax(output.logits, dim=1)
-                metrics = self.accelerator.gather_for_metrics(predicts == data.targets)
-                corrects += metrics.sum().cpu().item()
+                matches = predicts == data.targets
+                if lockstep:
+                    matches = self.accelerator.gather_for_metrics(matches)
+                counts[0] += matches.sum()
+                counts[1] += matches.numel()
 
                 progress.update(task, advance=1)
 
+        if not lockstep:
+            counts = self.accelerator.reduce(counts, reduction="sum")
+        correct, total = counts.tolist()
+        if not total:
+            raise ValueError("The validation dataloader yielded no samples")
         if self.accelerator.is_main_process:
-            self.accuracy = corrects / len(self.val_dataloader.dataset)  # ty: ignore
+            self.accuracy = correct / total
 
-    def _record(self) -> None:
+    @override
+    def checkpoint_metrics(self) -> dict:
+        return {
+            "results": self.results,
+            "best_acc": self.best_acc,
+            "best_epoch": self.best_epoch,
+        }
+
+    @override
+    def restore_checkpoint_metrics(self, state: dict) -> None:
+        self.results = state["results"]
+        if self.results:
+            _, self.avg_loss, self.accuracy = self.results[-1]
+            self._write_record()
+        else:
+            (self.exp_dir / "record.csv").unlink(missing_ok=True)
+        self.best_acc = state["best_acc"]
+        self.best_epoch = state["best_epoch"]
+
+    def _record(self, *, validated: bool) -> None:
         self.results.append((self.epoch, self.avg_loss, self.accuracy))
-        with open(self.exp_dir / "record.csv", "w", encoding="utf-8") as fw:
-            loss_header = ",".join(self.avg_loss.keys())
-            fw.write(f"epoch,{loss_header},accuracy\n")
-            for epoch, avg_loss, accuracy in self.results:
-                losses = ",".join([str(v) for v in avg_loss.values()])
-                fw.write(f"{epoch},{losses},{accuracy}\n")
+        self._write_record()
 
         # Save the interval(epoch)
         if (self.epoch + 1) % self.save_interval == 0:
@@ -223,12 +259,20 @@ class ClsTrainer(EpochBasedTrainer):
             self._save("last")
 
         # Save the best epoch
-        if self.save_best and (self.accuracy >= self.best_acc):
-            (self.exp_dir / f"best-{self.best_epoch}.pth").unlink(missing_ok=True)
-            (self.exp_dir / f"best-{self.best_epoch}-loss.pth").unlink(missing_ok=True)
+        if validated and self.accuracy >= self.best_acc:
+            if self.save_best:
+                self._save("best")
+                self._retire_best(self.best_epoch)
             self.best_acc = self.accuracy
             self.best_epoch = self.epoch
-            self._save("best")
+
+    def _write_record(self) -> None:
+        with open(self.exp_dir / "record.csv", "w", encoding="utf-8") as fw:
+            loss_header = ",".join(self.avg_loss)
+            fw.write(f"epoch,{loss_header},accuracy\n")
+            for epoch, avg_loss, accuracy in self.results:
+                losses = ",".join(str(v) for v in avg_loss.values())
+                fw.write(f"{epoch},{losses},{accuracy}\n")
 
     def _save(self, prefix: Literal["epoch", "last", "best"]) -> None:
         # Model
@@ -237,5 +281,5 @@ class ClsTrainer(EpochBasedTrainer):
         else:
             model = self.accelerator.unwrap_model(self.model)
         model_file = self.exp_dir / f"{prefix}-{self.epoch}.pth"
-        torch.save(model.state_dict(), model_file)
+        atomic_torch_save(model.state_dict(), model_file)
         self.print(f"Saved the {prefix} model: {URL_B}{model_file}{URL_E}")

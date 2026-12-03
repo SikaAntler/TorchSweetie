@@ -7,7 +7,8 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from ..data import ClsDataPack, create_cls_dataloader
-from ..utils import LOSSES, MODELS, load_weights, load_weights_for_model
+from ..models.classifiers import build_classifier_for_restore
+from ..utils import LOSSES, load_weights, load_weights_for_model
 from .runner import RunnerBase
 
 
@@ -27,7 +28,7 @@ class ClsKFoldCrossValidator(RunnerBase):
             self.cfg.loss.scope = self.SCOPE
 
         self.cfg.model.pop("_weights_", None)
-        model = MODELS.create(self.cfg.model)
+        model = build_classifier_for_restore(self.cfg.model)
         load_weights_for_model(model, str(self.weights), True)
 
         # optional

@@ -3,14 +3,13 @@ from pathlib import Path
 
 from torchsweetie.exporter import RetrievalExporter
 from torchsweetie.tester import RetrievalTester
+from torchsweetie.utils import experiment_config
 
 
 def main(cfg) -> None:
     exp_dir = Path(cfg.exp_dir)
 
-    cfg_file: Path = exp_dir.parent / "config.yaml"
-    if not cfg_file.exists():
-        cfg_file = Path(cfg.cfg_file)
+    cfg_file = experiment_config(exp_dir, cfg.cfg_file)
 
     if cfg.best:
         weights = "best-*[0-9].pth"
@@ -46,7 +45,7 @@ if __name__ == "__main__":
         "--cfg-file",
         "--cfg",
         type=str,
-        help="paht of the config file (relative)",
+        help="local copy of the experiment configuration with paths for this machine",
     )
 
     group_weights = parser.add_mutually_exclusive_group(required=True)

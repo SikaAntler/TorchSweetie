@@ -40,8 +40,7 @@ class RetrievalTester:
         self.dataloader = create_cls_dataloader(dataloader_cfg)
 
         # classes
-        classes_file = dataloader_cfg.dataset.classes_file
-        self.classes = pd.read_csv(classes_file, header=None)[0].to_list()
+        self.classes = self.dataloader.dataset.classes
 
         if "scope" not in self.cfg.similarity:
             self.cfg.similarity.scope = self.SCOPE

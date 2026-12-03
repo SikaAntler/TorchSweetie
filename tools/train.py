@@ -4,6 +4,7 @@ from pathlib import Path
 from torchsweetie.engine import ClsTester, ClsTrainer, DetTester, DetTrainer
 from torchsweetie.exporter import RetrievalExporter
 from torchsweetie.tester import RetrievalTester
+from torchsweetie.utils import experiment_config
 
 
 def main(cfg) -> None:
@@ -12,9 +13,9 @@ def main(cfg) -> None:
 
     match cfg.task:
         case "classification":
-            trainer = ClsTrainer(cfg_file, run_dir)
+            trainer = ClsTrainer(cfg_file, run_dir, resume=cfg.resume)
         case "detection":
-            trainer = DetTrainer(cfg_file, run_dir)
+            trainer = DetTrainer(cfg_file, run_dir, resume=cfg.resume)
 
     trainer.train()
 
@@ -25,6 +26,8 @@ def main(cfg) -> None:
 
     if (not cfg.test) and (not cfg.retrieval):
         return
+
+    cfg_file = experiment_config(trainer.exp_dir, cfg_file if cfg.resume is not None else None)
 
     if cfg.best:
         weights = "best-*[0-9].pth"
@@ -74,6 +77,13 @@ if __name__ == "__main__":
         type=str,
         required=True,
         help="path of the config file (relative)",
+    )
+
+    parser.add_argument(
+        "--resume",
+        type=Path,
+        metavar="EXP_DIR",
+        help="continue from EXP_DIR/resume.pt using a positive train.checkpoint_interval",
     )
 
     parser.add_argument(

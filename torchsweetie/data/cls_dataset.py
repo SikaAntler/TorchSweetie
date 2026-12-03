@@ -15,6 +15,11 @@ from ..utils import TRANSFORMS, resolve_dataset_path
 from .cls_datastructs import ClsDataImage, ClsDataPack, ClsDataTensor
 
 
+def read_class_names(classes_file: str | Path) -> tuple[str, ...]:
+    classes = pd.read_csv(classes_file, header=None, dtype={0: str}, keep_default_na=False)
+    return tuple(classes[0])
+
+
 class ClsTransform(nn.Module, ABC):
     dataset: list[tuple[Path, str]]
 
@@ -28,15 +33,16 @@ class ClsDataset(Dataset):
     def __init__(self, dataset_file: str, classes_file: str, transforms: list[DictConfig]) -> None:
         super().__init__()
 
+        self.classes = read_class_names(classes_file)
+        self._class_indices: dict[str, int] = {}
+        for cls_idx, label in enumerate(self.classes):
+            self._class_indices.setdefault(label, cls_idx)
+
         self.dataset: list[tuple[Path, str]] = []
-
-        self.classes = pd.read_csv(classes_file, header=None)[0].to_list()
-
-        dataset = pd.read_csv(dataset_file, header=None)
+        dataset = pd.read_csv(dataset_file, header=None, dtype=str, keep_default_na=False)
         for img_file, label in dataset.itertuples(False, None):
-            if label in self.classes:
-                img_file = resolve_dataset_path(img_file, dataset_file)
-                self.dataset.append((img_file, label))
+            if label in self._class_indices:
+                self.dataset.append((resolve_dataset_path(img_file, dataset_file), label))
             else:
                 tqdm.write(f"HINT: {img_file} of {label} is ignored")
 
@@ -49,19 +55,22 @@ class ClsDataset(Dataset):
             transform.dataset = self.dataset
             self.transforms.append(transform)
 
+    @property
+    def labels(self) -> tuple[int, ...]:
+        return tuple(self._class_indices[label] for _, label in self.dataset)
+
     def __len__(self) -> int:
         return len(self.dataset)
 
     def __getitem__(self, idx: int) -> ClsDataTensor:  # ty: ignore
         img_file, label = self.dataset[idx]
-        label = self.classes.index(label)
 
         image = np.array(Image.open(img_file))
         H, W = image.shape[:2]
         if len(image.shape) == 2:
             image = image.reshape(H, W, 1).repeat(2)
 
-        data = ClsDataImage(image, label, (W, H))
+        data = ClsDataImage(image, self._class_indices[label], (W, H))
 
         for t in self.transforms:
             data = t(data)

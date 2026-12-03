@@ -6,7 +6,7 @@ from rich.table import Table
 
 
 def get_report(filename: Path) -> pd.DataFrame:
-    report = pd.read_csv(filename, index_col=0)
+    report = pd.read_csv(filename, index_col=0, dtype={0: str}, keep_default_na=False)
     if len(report.columns.to_list()) != 4:
         report = report.T
 
@@ -87,7 +87,7 @@ def print_cls_report(filename: Path, digits: int = 3, interval: int = 0) -> None
 
 
 def print_det_report(filename: Path, digits: int = 3) -> None:
-    report = pd.read_csv(filename, header=None)
+    report = pd.read_csv(filename, header=None, dtype={0: str}, keep_default_na=False)
 
     table = Table(title="MeanAveragePrecision Report")
     table.add_column("Idx", justify="left")

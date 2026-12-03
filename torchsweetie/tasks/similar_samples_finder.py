@@ -2,7 +2,6 @@ from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import torch
 import torch.nn.functional as F
 from rich import print
@@ -10,15 +9,14 @@ from torch import nn
 from tqdm import tqdm
 
 from ..data import ClsDataPack, create_cls_dataloader
+from ..models.classifiers import build_classifier_for_restore
 from ..utils import (
     DIR_B,
     DIR_E,
-    MODELS,
     URL_B,
     URL_E,
     load_config,
     load_weights_for_model,
-    resolve_dataset_path,
 )
 
 
@@ -47,23 +45,27 @@ class SimilarSamplesFinder:
         if "scope" not in self.cfg.model:
             self.cfg.model.scope = self.SCOPE
         self.cfg.model.pop("_weights_", None)
-        self.model = MODELS.create(self.cfg.model)
+        self.model = build_classifier_for_restore(self.cfg.model)
         model_weights = self.exp_dir / weights
         load_weights_for_model(self.model, str(model_weights), True)
         self.model.fc = nn.Identity()
         self.model.cuda()
 
         # Dataloader
-        dataloader_cfg = self.cfg.train_dataloader
+        # Feature rows must follow the public dataset records used for matching.
+        dataloader_cfg = deepcopy(self.cfg.train_dataloader)
+        dataloader_cfg.pop("sampler", None)
+        dataloader_cfg.pop("batch_sampler", None)
+        dataloader_cfg.shuffle = False
         dataloader_cfg.drop_last = False
+        dataloader_cfg.setdefault("batch_size", 1)
         self.dataloader = create_cls_dataloader(dataloader_cfg)
         self.sup_dataloader_cfg = deepcopy(dataloader_cfg)
         self.sup_dataloader_cfg.dataset.dataset_file = sup_dataset_file
         self.sup_dataloader = create_cls_dataloader(self.sup_dataloader_cfg)
 
         # classes
-        classes_file = dataloader_cfg.dataset.classes_file
-        self.classes = pd.read_csv(classes_file, header=None)[0].to_list()
+        self.classes = self.dataloader.dataset.classes
 
         # Store
         self.features: torch.Tensor | None = None
@@ -95,17 +97,10 @@ class SimilarSamplesFinder:
         else:
             sup_features = self.sup_features.cpu().numpy()
 
-        dataset: list[tuple[Path, str]] = []
-        dataset_file = Path(self.cfg.train_dataloader.dataset.dataset_file)
-        for f, n in pd.read_csv(dataset_file, header=None).itertuples(False):
-            dataset.append((resolve_dataset_path(f, dataset_file), n))
+        dataset = self.dataloader.dataset.dataset
         assert len(dataset) == features.shape[0], f"Main: {len(dataset)}, {features.shape}"
 
-        sup_dataset: list[tuple[Path, str]] = []
-        sup_dataset_file = Path(self.sup_dataloader_cfg.dataset.dataset_file)
-        for f, n in pd.read_csv(sup_dataset_file, header=None).itertuples(False):
-            if n in self.classes:
-                sup_dataset.append((resolve_dataset_path(f, sup_dataset_file), n))
+        sup_dataset = self.sup_dataloader.dataset.dataset
         assert len(sup_dataset) == sup_features.shape[0], (
             f"Target: {len(sup_dataset)}, {sup_features.shape}"
         )
@@ -117,7 +112,7 @@ class SimilarSamplesFinder:
             aug_dataset.extend((p, n) for p, n, _ in set_only)
 
             set_sup = [(p, n, f) for (p, n), f in zip(sup_dataset, sup_features) if n == c]
-            if len(set_sup) == 0:
+            if not set_only or not set_sup:
                 continue
 
             feats_only = np.vstack([f for _, _, f in set_only])

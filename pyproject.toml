@@ -9,6 +9,7 @@ dynamic = ["version"]
 dependencies = [
   "accelerate",
   "faster-coco-eval",
+  "filelock",
   "natsort",
   "numpy",
   "omegaconf",

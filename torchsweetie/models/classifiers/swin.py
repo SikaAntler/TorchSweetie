@@ -1,9 +1,8 @@
-import torch
-from rich import print
 from torch import nn
 from torchvision.models import SwinTransformer, swin_transformer
 
-from ...utils import KEY_B, KEY_E, MODELS, URL_B, URL_E
+from ...utils import MODELS
+from .initialization import build_with_preset, load_initial_weights
 
 SCOPE = "classification"
 
@@ -27,26 +26,13 @@ _num_features = {  # embed_dim * 2 ** (len(depths) - 1)
 
 
 def _init_model(model_name: str, num_classes: int, weights: str | None = None) -> SwinTransformer:
-    if weights is None:
-        model = _swin_models[model_name](num_classes=num_classes)
-    elif weights == "torchvision":
-        pretrained_weights = _pretrained_weights[model_name]
-        print(
-            f"Using {KEY_B}pretrained{KEY_E} weights",
-            f"from {KEY_B}torchvision{KEY_E}({URL_B}{pretrained_weights.url}{URL_E})",
-        )
-        model = _swin_models[model_name](weights=pretrained_weights)
+    if weights == "torchvision":
+        model = build_with_preset(_swin_models[model_name], _pretrained_weights[model_name])
         if num_classes not in [0, 1000]:
             model.head = nn.Linear(_num_features[model_name], num_classes)
     else:
-        _weights = torch.load(weights, map_location="cpu")
-        print(f"Loading weights from: {URL_B}{weights}{URL_E}")
         model = _swin_models[model_name](num_classes=num_classes)
-
-        model.load_state_dict(_weights, False)
-
-    if num_classes == 0:
-        model.head == nn.Identity()
+        load_initial_weights(model, weights)
 
     return model
 

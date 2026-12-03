@@ -2,12 +2,13 @@ from argparse import ArgumentParser
 from pathlib import Path
 
 from torchsweetie.engine import ClsExporter
+from torchsweetie.utils import experiment_config
 
 
 def main(cfg) -> None:
     exp_dir = Path(cfg.exp_dir)
 
-    cfg_file: Path = exp_dir.parent / "config.yaml"
+    cfg_file = experiment_config(exp_dir)
 
     if cfg.best:
         weights = "best-*[0-9].pth"

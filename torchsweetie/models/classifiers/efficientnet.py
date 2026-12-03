@@ -1,8 +1,8 @@
-from rich import print
 from torch import nn
 from torchvision.models import EfficientNet, efficientnet
 
-from ...utils import KEY_B, KEY_E, MODELS, URL_B, URL_E, load_weights
+from ...utils import MODELS
+from .initialization import build_with_preset, load_initial_weights
 
 SCOPE = "classification"
 
@@ -23,12 +23,8 @@ def _init_model(
     model_name: str, num_classes: int, dropout: float, weights: str | None = None
 ) -> EfficientNet:
     if weights == "torchvision":
-        _weights = _pretrained_weights[model_name]
-        print(
-            f"Using {KEY_B}pretrained{KEY_E} weights",
-            f"from {KEY_B}torchvision{KEY_E}({URL_B}{_weights.url}{URL_E})",
-        )
-        model = _efficientnet_models[model_name](weights=_weights)
+        preset = _pretrained_weights[model_name]
+        model = build_with_preset(_efficientnet_models[model_name], preset)
     else:
         model = _efficientnet_models[model_name]()
 
@@ -37,8 +33,7 @@ def _init_model(
     else:
         model.classifier = nn.Sequential(nn.Dropout(dropout, True), nn.Linear(1280, num_classes))
 
-    if weights != "torchvision" and weights is not None:
-        load_weights(model, weights)
+    load_initial_weights(model, weights)
 
     return model
 

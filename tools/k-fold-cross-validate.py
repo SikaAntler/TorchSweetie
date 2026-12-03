@@ -6,18 +6,18 @@ from cleanlab.rank import get_label_quality_scores
 
 from torchsweetie.data import ClsDataset
 from torchsweetie.engine import ClsKFoldCrossValidator
+from torchsweetie.utils import experiment_config
 
 
 def main(cfg) -> None:
     all_dataset = []
-    classes = []
+    classes: tuple[str, ...] = ()
     all_labels = []
     all_pred_probs = []
 
     for _, exp_name in enumerate(cfg.exp_list):
         exp_dir = Path(exp_name).absolute()
-        run_dir = exp_dir.parent
-        cfg_file = run_dir / "config.yaml"
+        cfg_file = experiment_config(exp_dir)
 
         if cfg.best:
             weights = "best-*[0-9].pth"
@@ -34,11 +34,11 @@ def main(cfg) -> None:
 
         assert validator.dataloader
         assert isinstance(validator.dataloader.dataset, ClsDataset)
-        dataset = validator.dataloader.dataset.dataset
-        all_dataset.extend(dataset)
-        classes = validator.dataloader.dataset.classes
+        dataset = validator.dataloader.dataset
+        all_dataset.extend(dataset.dataset)
+        classes = dataset.classes
 
-        all_labels.append(np.array([classes.index(n) for _, n in dataset]))
+        all_labels.append(np.array(dataset.labels))
 
         validator.run()
         all_pred_probs.append(validator.softmax().numpy())

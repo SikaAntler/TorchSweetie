@@ -11,6 +11,7 @@ from torch import nn
 from torch.utils.data import Dataset
 
 from ..utils import TRANSFORMS, BoxFormat, resolve_dataset_path
+from .cls_dataset import read_class_names
 from .det_datastructs import Annotation, DetDataImage, DetDataPack, DetDataTensor
 
 
@@ -44,10 +45,7 @@ class DetDataset(Dataset):
 
         self.box_format = box_format
 
-        if classes_file is None:
-            self.classes = None
-        else:
-            self.classes = pd.read_csv(classes_file, header=None)[0].to_list()
+        self.classes = read_class_names(classes_file) if classes_file is not None else None
 
         self.continue_if_label_mismatch = continue_if_label_mismatch
 
