@@ -37,6 +37,8 @@ def main(cfg) -> None:
             exporter = DetExporter(cfg_file, exp_dir, weights)
             exporter.export_onnx(
                 input_size,
+                resize=cfg.resize,
+                sliding=cfg.sliding,
                 simplify=cfg.simplify,
                 half=cfg.half,
                 calibration_batches=cfg.calibration_batches,
@@ -85,6 +87,24 @@ if __name__ == "__main__":
         type=int,
         required=True,
         help="the input size for dummy input (B, C, H, W)",
+    )
+
+    parser.add_argument(
+        "--resize",
+        type=int,
+        nargs=2,
+        metavar=("W", "H"),
+        default=(0, 0),
+        help="full-image size in detection metadata (default: 0 0 keeps the original size)",
+    )
+
+    parser.add_argument(
+        "--sliding",
+        type=int,
+        nargs=2,
+        metavar=("DX", "DY"),
+        default=(0, 0),
+        help="window strides in pixels in detection metadata (0 disables that axis, default: 0 0)",
     )
 
     parser.add_argument(

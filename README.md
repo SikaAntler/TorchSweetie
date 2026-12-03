@@ -86,11 +86,24 @@ python tools/train.py --task classification --cfg configs/model.yaml --resume ru
 python tools/test.py --task classification --exp runs/model/20261120-083000 --last
 ```
 
-`tools/retrieval.py` 用于图像检索，`tools/export.py` 用于模型导出；它们和 `tools/test.py` 默认读取实验保存的配置，换机后也可以通过 `--cfg` 指定本机配置。用以下命令查看导出选项。
+`tools/retrieval.py` 用于图像检索，`tools/export.py` 用于模型导出；它们和 `tools/test.py` 默认读取实验保存的配置，换机后也可以通过 `--cfg` 指定本机配置。
+
+```
+
+检测 ONNX 将 `resize` 和 `sliding` 写为与 `date`、`names` 同级的元数据键，值都是 JSON 数组字符串。
+下面的命令将 `resize` 写为 `[2560,1280]`，将 `sliding` 写为 `[1280,0]`。
+推理端先将整图缩放到指定宽高，再从左上角开始按横、纵步长取窗。
+窗口宽高取自模型输入，本例取到两张左右相邻的 1280×1280 图像。
 
 ```bash
-python tools/export.py --help
+python tools/export.py --task detection --exp runs/model/20261120-083000 --last --device 0 \
+    --input-size 1 3 1280 1280 --resize 2560 1280 --sliding 1280 0
 ```
+
+`--resize` 和 `--sliding` 均默认为 `0 0`。`resize=[0,0]` 表示保留原图尺寸，`sliding` 的某一轴为零表示该轴只取起点 0，两项都省略时，原图宽高须与模型输入一致。
+窗口必须恰好覆盖整图，逐轴检查时，图长等于窗长只取一窗，图长小于窗长时报错。
+图长大于窗长时，步长须在 1 到窗长之间，且能整除图长与窗长之差。
+指定缩放尺寸时由导出器校验，使用原图尺寸时由推理端对每张图校验。
 
 评估和导出使用 `best-*.pth`、`last-*.pth` 或 `epoch-*.pth`。
 

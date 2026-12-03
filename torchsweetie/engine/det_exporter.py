@@ -18,13 +18,46 @@ from ..utils import KEY_B, KEY_E, MODELS, URL_B, URL_E, load_weights_for_model, 
 from .runner import RunnerBase
 
 
+def _validate_resize_and_sliding(
+    input_size: tuple[int, int, int, int],
+    resize: list[int] | tuple[int, int],
+    sliding: list[int] | tuple[int, int],
+) -> None:
+    for name, pair in (("resize", resize), ("sliding", sliding)):
+        if (
+            not isinstance(pair, (list, tuple))
+            or len(pair) != 2
+            or any(type(value) is not int or value < 0 for value in pair)
+        ):
+            raise ValueError(f"{name} must contain two non-negative integers, got {pair!r}")
+
+    _, _, height, width = input_size
+    if width <= 0 or height <= 0:
+        raise ValueError(f"Model input width and height must be positive, got {(width, height)}")
+
+    if any(resize):
+        if 0 in resize:
+            raise ValueError(f"resize must be [0, 0] or two positive dimensions, got {resize!r}")
+        for axis, length, window, stride in (
+            ("width", resize[0], width, sliding[0]),
+            ("height", resize[1], height, sliding[1]),
+        ):
+            if length == window:
+                continue
+            if length < window or not 0 < stride <= window or (length - window) % stride != 0:
+                raise ValueError(
+                    f"Cannot fully cover resized {axis} {length} with window {window} "
+                    f"and sliding stride {stride}"
+                )
+
+
 class ONNXExportWrapper(nn.Module):
     def __init__(self, model: nn.Module) -> None:
         super().__init__()
 
         self.model = model
 
-    def forward(self, x: Tensor) -> tuple[Tensor, Tensor, Tensor]:  # ty: ignore[invalid-mutable-override]
+    def forward(self, x: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         data = DetDataPack(torch.tensor([]), x, [], torch.tensor([]), torch.tensor([]))
         output: DetResult = self.model(data)
 
@@ -74,10 +107,18 @@ class DetExporter(RunnerBase):
         self,
         input_size: tuple[int, int, int, int],
         *,
+        resize: list[int] | tuple[int, int] = (0, 0),
+        sliding: list[int] | tuple[int, int] = (0, 0),
         simplify: bool = False,
         half: bool = False,
         calibration_batches: int = 64,
     ) -> None:
+        _validate_resize_and_sliding(input_size, resize, sliding)
+        export_metadata = self.metadata | {
+            "resize": json.dumps(resize, separators=(",", ":")),
+            "sliding": json.dumps(sliding, separators=(",", ":")),
+        }
+
         import onnx
         import onnxscript  # noqa: F401
 
@@ -103,13 +144,18 @@ class DetExporter(RunnerBase):
             dynamo=True,
             external_data=False,
         )
-        print(f"Exported the {KEY_B}ONNX{KEY_E} model: {URL_B}{f}{URL_E}")
-
         onnx_model = onnx.load(f)
+        metadata = {p.key: p.value for p in onnx_model.metadata_props}
 
         if simplify:
             print(f"Simplifying the ONNX model with onnxslim {onnxslim.__version__}...")
             onnx_model = onnxslim.slim(onnx_model)
+            metadata.update((p.key, p.value) for p in onnx_model.metadata_props)
+
+        metadata.update(export_metadata)
+        onnx.helper.set_model_props(onnx_model, metadata)
+        onnx.save(onnx_model, f)
+        print(f"Exported the {KEY_B}ONNX{KEY_E} model: {URL_B}{f}{URL_E}")
 
         if half:
             print(
@@ -131,15 +177,10 @@ class DetExporter(RunnerBase):
             )
 
             f = f.with_stem(f"{f.stem}-fp16")
+            fp16_metadata = {p.key: p.value for p in onnx_model.metadata_props}
+            onnx.helper.set_model_props(onnx_model, fp16_metadata | metadata)
             onnx.save(onnx_model, f)
-            print(f"Saved the {KEY_B}FP16{KEY_E} mixed precision model : {URL_B}{f}{URL_E}")
-
-        # Metadata
-        metadata = {p.key: p.value for p in onnx_model.metadata_props}
-        metadata.update(self.metadata)
-        onnx.helper.set_model_props(onnx_model, metadata)
-        onnx.save(onnx_model, f)
-        print(f"Added the {KEY_B}metadata{KEY_E}: {URL_B}{f}{URL_E}")
+            print(f"Saved the {KEY_B}FP16{KEY_E} mixed precision model: {URL_B}{f}{URL_E}")
 
     def _create_calibration_data(
         self, input_size: tuple[int, int, int, int], calibration_batches: int, output_file: Path
